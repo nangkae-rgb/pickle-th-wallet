@@ -741,6 +741,134 @@
     return { count: list.length, base: base, tip: tip, total: total, byCategory: byCategory };
   }
 
+  // ----------------------------------------------------------------- sharing
+
+  var SHARE_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function shareInt(n) {
+    var v = Math.round(Number(n) || 0);
+    var neg = v < 0;
+    var s = String(Math.abs(v));
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 === 0) out += ',';
+      out += s.charAt(i);
+    }
+    return (neg ? '-' : '') + out;
+  }
+  function shareTHB(n) { return shareInt(n) + '฿'; }
+  function shareKrw(thb, rate) {
+    return '≈ ' + shareInt((Number(thb) || 0) * (Number(rate) || 0)) + '원';
+  }
+  function sharePad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function shareShortDate(ts) {
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + sharePad2(d.getHours()) + ':' + sharePad2(d.getMinutes());
+  }
+  function shareLongDate(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + SHARE_WEEKDAYS[d.getDay()] + ') ' +
+      sharePad2(d.getHours()) + ':' + sharePad2(d.getMinutes());
+  }
+  function categoryLabel(id) {
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      if (CATEGORIES[i].id === id) return CATEGORIES[i].label;
+    }
+    return '기타';
+  }
+  function shareBills(bills) {
+    var parts = [];
+    for (var i = 0; i < DENOMS.length; i++) {
+      var d = DENOMS[i];
+      var c = (bills && bills[d]) || 0;
+      if (c > 0) parts.push(d + '฿×' + c);
+    }
+    return parts.join(' · ');
+  }
+  function shareTipText(tip) {
+    return tip > 0 ? '팁 ' + shareTHB(tip) : '팁 없음';
+  }
+
+  // One expense as plain Korean text for KakaoTalk etc.
+  function buildExpenseShareText(trip, expense, rate) {
+    var e = expense || {};
+    var amount = parseStrictInt(e.amount) || 0;
+    var tip = parseStrictInt(e.tip) || 0;
+    var total = amount + tip;
+    var billsUsed = normalizeBills(e.billsUsed);
+    var paidBills = billsValue(billsUsed);
+    var miscUsed = parseStrictInt(e.miscUsed) || 0;
+    var paid = paidBills + miscUsed;
+    var change = parseStrictInt(e.change) || 0;
+    var lines = [];
+    lines.push('[태국 지갑] 지출 1건' + (trip && trip.name ? ' · ' + trip.name : ''));
+    lines.push('일시: ' + shareLongDate(typeof e.createdAt === 'number' ? e.createdAt : Date.now()));
+    lines.push('카테고리: ' + categoryLabel(e.category));
+    var memo = e.title ? String(e.title).trim() : '';
+    if (memo) lines.push('메모: ' + memo);
+    lines.push('');
+    lines.push('합계: ' + shareTHB(total) + ' (' + shareKrw(total, rate) + ')');
+    lines.push('본금액 ' + shareTHB(amount) + ' + 팁 ' + shareTHB(tip));
+    lines.push('');
+    lines.push('낸 지폐: ' + (shareBills(billsUsed) || '없음'));
+    lines.push('기타 잔돈으로 냄: ' + shareTHB(miscUsed));
+    lines.push('낸 금액: ' + shareTHB(paid));
+    lines.push('받은 거스름돈: ' + shareTHB(change));
+    return lines.join('\n');
+  }
+
+  // Whole trip expense summary as plain Korean text for KakaoTalk etc.
+  function buildSummaryShareText(trip, rate) {
+    var t = trip || {};
+    var expenses = Array.isArray(t.expenses) ? t.expenses.slice() : [];
+    expenses.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    var sum = summarize(expenses, 'all');
+    var left = totalBalance(t);
+    var lines = [];
+    lines.push('[태국 지갑] ' + (t.name || '여행') + ' 지출 내역');
+    if (expenses.length) {
+      var oldest = expenses[expenses.length - 1].createdAt || 0;
+      var newest = expenses[0].createdAt || 0;
+      lines.push('기간: ' + shareShortDate(oldest) + ' ~ ' + shareShortDate(newest) + ' · 지출 ' + sum.count + '건');
+    } else {
+      lines.push('지출 0건');
+    }
+    lines.push('');
+    lines.push('총 지출: ' + shareTHB(sum.total) + ' (' + shareKrw(sum.total, rate) + ')');
+    lines.push('본금액 ' + shareTHB(sum.base) + ' + 팁 ' + shareTHB(sum.tip));
+    lines.push('');
+    var cats = [];
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      var bs = sum.byCategory[CATEGORIES[i].id];
+      if (bs && bs.total > 0) cats.push({ label: CATEGORIES[i].label, total: bs.total });
+    }
+    cats.sort(function (a, b) { return b.total - a.total; });
+    if (cats.length) {
+      lines.push('카테고리별 합계');
+      for (var j = 0; j < cats.length; j++) lines.push('· ' + cats[j].label + ' ' + shareTHB(cats[j].total));
+      lines.push('');
+    }
+    lines.push('지출 내역 (최신순)');
+    if (!expenses.length) {
+      lines.push('· 기록한 지출이 없어요.');
+    } else {
+      for (var k = 0; k < expenses.length; k++) {
+        var e = expenses[k];
+        var a = parseStrictInt(e.amount) || 0;
+        var tp = parseStrictInt(e.tip) || 0;
+        var bits = [shareShortDate(e.createdAt || 0)];
+        var memo = e.title ? String(e.title).trim() : '';
+        if (memo) bits.push(memo);
+        bits.push(categoryLabel(e.category));
+        bits.push(shareTHB(a + tp) + ' (' + shareTipText(tp) + ')');
+        lines.push((k + 1) + '. ' + bits.join(' · '));
+      }
+    }
+    lines.push('');
+    lines.push('남은 잔액: ' + shareTHB(left) + ' (' + shareKrw(left, rate) + ')');
+    return lines.join('\n');
+  }
+
   // ------------------------------------------------------- sanitize & backup
 
   function sanitizeExpense(e) {
@@ -940,6 +1068,9 @@
     updateExpense: updateExpense,
     suggestPayment: suggestPayment,
     summarize: summarize,
+    categoryLabel: categoryLabel,
+    buildExpenseShareText: buildExpenseShareText,
+    buildSummaryShareText: buildSummaryShareText,
     sanitizeExpense: sanitizeExpense,
     sanitizeIncome: sanitizeIncome,
     sanitizeTrip: sanitizeTrip,

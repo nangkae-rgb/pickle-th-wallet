@@ -3,7 +3,7 @@
  * Offline-first app shell + network-first exchange rate (with cache fallback).
  * Bump VERSION whenever any shell file changes so clients pick up the new build.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = 'pickle-th-wallet-shell-' + VERSION;
 const RATE_CACHE = 'pickle-th-wallet-rate';
 const RATE_URL = 'https://open.er-api.com/v6/latest/USD';

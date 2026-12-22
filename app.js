@@ -76,7 +76,10 @@
     sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 4 4 2-2 5 4"/>',
     home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
-    chevron: '<path d="m6 9 6 6 6-6"/>'
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    share: '<path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    deposit: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>'
   };
 
   function icon(name, cls) {
@@ -441,20 +444,16 @@
 
     var billsHtml = Core.DENOMS.map(function (d) {
       var c = trip.bills[d] || 0;
-      return '<div class="bill-row">' +
+      return '<div class="bill-tile">' +
         '<span class="denom-chip d' + d + '">' + d + '฿</span>' +
-        '<div class="bill-info"><div class="bill-count"><b>' + c + '</b>장</div><div class="bill-sub">' + fmtTHB(c * d) + '</div></div>' +
+        '<div class="bill-count"><b>' + c + '</b>장</div>' +
+        '<div class="bill-sub">' + fmtTHB(c * d) + '</div>' +
         '<div class="stepper">' +
           '<button type="button" class="step-btn" data-action="organize-bill" data-denom="' + d + '" data-delta="-1"' + (c === 0 ? ' disabled' : '') + ' aria-label="' + d + '바트 지폐 한 장 빼기 · 기타 잔돈으로">−</button>' +
           '<button type="button" class="step-btn plus" data-action="organize-bill" data-denom="' + d + '" data-delta="1" aria-label="' + d + '바트 지폐 한 장 추가 · 기타 잔돈에서">＋</button>' +
         '</div>' +
       '</div>';
     }).join('');
-
-    var incomes = (trip.incomes || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
-    var incomesHtml = incomes.length
-      ? incomes.map(renderIncomeItem).join('')
-      : '<p class="empty-line">아직 환전·입금 내역이 없어요.</p>';
 
     return '' +
       '<div class="card balance-card">' +
@@ -476,9 +475,9 @@
         '<button type="button" class="btn primary block" data-action="open-income">' + icon('plus', 'icon-sm') + ' 환전 금액 입력하기</button>' +
       '</div>' : '') +
 
-      '<div class="card">' +
+      '<div class="card bills-card">' +
         '<div class="card-head"><h2>지폐</h2><span class="hint">＋/− 는 기타 잔돈과 교환 · 총액 그대로</span></div>' +
-        '<div class="bill-list">' + billsHtml + '</div>' +
+        '<div class="bill-grid">' + billsHtml + '</div>' +
         '<div class="misc-row">' +
           '<div>' +
             '<div class="misc-title">기타 잔돈 <span class="misc-sub">(동전 · 미분류 지폐)</span></div>' +
@@ -489,40 +488,10 @@
         '<div class="bill-total-line"><span>지폐 <b>' + fmtTHB(billsSum) + '</b></span><span class="plus-sep">＋</span><span>기타 잔돈 <b>' + fmtTHB(trip.miscChange) + '</b></span><span class="plus-sep">＝</span><span>총액 <b>' + fmtTHB(total) + '</b></span></div>' +
       '</div>' +
 
-      '<button type="button" class="btn primary block big-btn" data-action="open-income">' + icon('plus', 'icon-sm') + ' 환전 · 입금 추가</button>' +
-      '<p class="micro center">환전·입금은 총액이 늘어나요. 지폐 ＋/− 는 기타 잔돈과 바꾸는 것이라 총액은 그대로예요.</p>' +
-
-      '<div class="card">' +
-        '<div class="card-head"><h2>환전 · 입금 내역</h2><span class="hint">' + incomes.length + '건</span></div>' +
-        '<div class="income-list">' + incomesHtml + '</div>' +
-      '</div>';
+      renderExpenseSection(trip);
   }
 
-  function renderExpenseItem(e) {
-    var total = e.amount + e.tip;
-    var bits = [];
-    var paidBills = billsUsedSummary(e.billsUsed);
-    if (paidBills) bits.push(paidBills);
-    if (e.miscUsed > 0) bits.push('기타 잔돈 ' + fmtTHB(e.miscUsed));
-    if (e.change > 0) bits.push('거스름 ' + fmtTHB(e.change));
-    var title = e.title || categoryLabel(e.category);
-    return '<div class="expense-item">' +
-      '<button type="button" class="expense-open" data-action="open-expense" data-id="' + esc(e.id) + '">' +
-        '<div class="exp-main">' +
-          '<div class="exp-top"><span class="cat-chip cat-' + esc(e.category) + '">' + esc(categoryLabel(e.category)) + '</span><span class="exp-date">' + esc(fmtShortDateTime(e.createdAt)) + '</span></div>' +
-          '<div class="exp-title">' + esc(title) + '</div>' +
-          '<div class="exp-breakdown">' + esc(bits.join(' · ') || '결제 정보 없음') + '</div>' +
-        '</div>' +
-        '<div class="exp-right">' +
-          '<div class="exp-amount">' + fmtTHB(total) + '</div>' +
-          (e.tip > 0 ? '<div class="exp-tip">팁 ' + fmtTHB(e.tip) + '</div>' : '') +
-        '</div>' +
-      '</button>' +
-      '<button type="button" class="exp-thumb-slot" data-action="open-lightbox" data-id="' + esc(e.id) + '" data-thumb-id="' + esc(e.id) + '" aria-label="영수증 사진 크게 보기"></button>' +
-    '</div>';
-  }
-
-  function renderExpensesView(trip) {
+  function renderExpenseSection(trip) {
     var rr = Core.resolveRate(state, trip);
     var sum = Core.summarize(trip.expenses, ui.filter);
     var allSum = Core.summarize(trip.expenses, 'all');
@@ -557,35 +526,105 @@
     var listHtml;
     if (!list.length) {
       listHtml = '<div class="card empty-state"><div class="empty-icon">' + icon('receipt', 'icon-lg') + '</div><p>' +
-        (trip.expenses.length ? '이 카테고리에는 지출이 없어요.' : '아직 기록한 지출이 없어요.<br>아래 <b>＋ 지출</b> 버튼으로 첫 지출을 추가해 보세요.') +
+        (trip.expenses.length ? '이 카테고리에는 지출이 없어요.' : '아직 기록한 지출이 없어요.<br><b>＋ 지출 기록</b> 버튼으로 첫 지출을 추가해 보세요.') +
         '</p></div>';
     } else {
       listHtml = list.map(renderExpenseItem).join('');
     }
 
     return '' +
+      '<div class="exp-head">' +
+        '<h2>지출 내역</h2>' +
+        '<button type="button" class="btn ghost small share-btn" data-action="share-summary" aria-label="전체 지출 내역 공유">' + icon('share', 'icon-xs') + ' 공유</button>' +
+      '</div>' +
+
       '<div class="card summary-card">' +
         '<div class="summary-label">' + esc(filterLabel) + ' <span class="muted-small">· ' + sum.count + '건</span></div>' +
         '<div class="summary-total">' + fmt(sum.total) + '<span>฿</span></div>' +
         '<div class="summary-krw">' + fmtKrw(sum.total, rr.rate) + ' <span class="muted-small">· 1฿ = ' + fmtRate(rr.rate) + '원</span></div>' +
         '<div class="summary-grid">' +
           '<div><span>본금액</span><b>' + fmtTHB(sum.base) + '</b></div>' +
-          '<div><span>팁</span><b class="tip-em">' + fmtTHB(sum.tip) + '</b></div>' +
+          '<div><span>팁 합계</span><b class="tip-em">' + fmtTHB(sum.tip) + '</b></div>' +
           '<div><span>총 지출</span><b>' + fmtTHB(sum.total) + '</b></div>' +
         '</div>' +
       '</div>' +
 
+      '<button type="button" class="btn primary block big-btn exp-add-btn" data-action="open-expense-new">' + icon('plus', 'icon-sm') + ' 지출 기록</button>' +
+
       '<div class="filter-row" role="tablist" aria-label="카테고리 필터">' + filterChips + '</div>' +
 
       (barItems.length ?
-      '<div class="card">' +
-        '<div class="card-head"><h2>' + (ui.filter === 'all' ? '카테고리별 지출' : esc(categoryLabel(ui.filter)) + ' 합계') + '</h2><span class="hint">팁 포함</span></div>' +
-        '<div class="cat-bars">' + barsHtml + '</div>' +
-      '</div>' : '') +
+      '<details class="card cat-details">' +
+        '<summary class="cat-details-sum">' +
+          '<span class="cat-details-title">' + (ui.filter === 'all' ? '카테고리별 지출' : esc(categoryLabel(ui.filter)) + ' 합계') + '</span>' +
+          '<span class="cat-details-right"><span class="hint">팁 포함</span>' + icon('chevron', 'icon-xs cat-arrow') + '</span>' +
+        '</summary>' +
+        '<div class="cat-bars cat-details-body">' + barsHtml + '</div>' +
+      '</details>' : '') +
 
-      '<div class="expense-list">' + listHtml + '</div>' +
-      '<div class="fab-space"></div>' +
-      '<button type="button" class="fab" data-action="open-expense-new">' + icon('plus', 'icon-sm') + '<span>지출</span></button>';
+      '<div class="expense-list">' + listHtml + '</div>';
+  }
+
+  function renderExpenseItem(e) {
+    var total = e.amount + e.tip;
+    var bits = [];
+    var paidBills = billsUsedSummary(e.billsUsed);
+    if (paidBills) bits.push(paidBills);
+    if (e.miscUsed > 0) bits.push('기타 잔돈 ' + fmtTHB(e.miscUsed));
+    if (e.change > 0) bits.push('거스름 ' + fmtTHB(e.change));
+    var title = e.title || categoryLabel(e.category);
+    return '<div class="expense-item">' +
+      '<button type="button" class="expense-open" data-action="open-expense" data-id="' + esc(e.id) + '">' +
+        '<div class="exp-main">' +
+          '<div class="exp-top"><span class="cat-chip cat-' + esc(e.category) + '">' + esc(categoryLabel(e.category)) + '</span><span class="exp-date">' + esc(fmtShortDateTime(e.createdAt)) + '</span></div>' +
+          '<div class="exp-title">' + esc(title) + '</div>' +
+          '<div class="exp-breakdown">' + esc(bits.join(' · ') || '결제 정보 없음') + '</div>' +
+        '</div>' +
+        '<div class="exp-right">' +
+          '<div class="exp-amount">' + fmtTHB(total) + '</div>' +
+          (e.tip > 0 ? '<div class="exp-tip">팁 ' + fmtTHB(e.tip) + '</div>' : '') +
+        '</div>' +
+      '</button>' +
+      '<button type="button" class="exp-thumb-slot" data-action="open-lightbox" data-id="' + esc(e.id) + '" data-thumb-id="' + esc(e.id) + '" aria-label="영수증 사진 크게 보기"></button>' +
+    '</div>';
+  }
+
+  function renderDepositsView(trip) {
+    var rr = Core.resolveRate(state, trip);
+    var incomes = (trip.incomes || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
+    var totalThb = 0;
+    var totalKrw = 0;
+    for (var i = 0; i < incomes.length; i++) {
+      var t = incomeTotal(incomes[i]);
+      totalThb += t;
+      totalKrw += (incomes[i].krw ? incomes[i].krw : t * rr.rate);
+    }
+    totalKrw = Math.round(totalKrw);
+    var spent = Core.summarize(trip.expenses, 'all').total;
+
+    var incomesHtml = incomes.length
+      ? incomes.map(renderIncomeItem).join('')
+      : '<p class="empty-line">아직 환전·입금 내역이 없어요. 위 버튼으로 첫 입금을 기록해 보세요.</p>';
+
+    return '' +
+      '<div class="card summary-card deposit-summary">' +
+        '<div class="summary-label">총 환전 · 입금 <span class="muted-small">· ' + incomes.length + '건</span></div>' +
+        '<div class="summary-total">' + fmt(totalThb) + '<span>฿</span></div>' +
+        '<div class="summary-krw">≈ ' + fmt(totalKrw) + '원 <span class="muted-small">· 1฿ = ' + fmtRate(rr.rate) + '원</span></div>' +
+        '<div class="summary-grid">' +
+          '<div><span>입금 횟수</span><b>' + incomes.length + '건</b></div>' +
+          '<div><span>남은 잔액</span><b>' + fmtTHB(Core.totalBalance(trip)) + '</b></div>' +
+          '<div><span>지출 총액</span><b>' + fmtTHB(spent) + '</b></div>' +
+        '</div>' +
+      '</div>' +
+
+      '<button type="button" class="btn primary block big-btn" data-action="open-income">' + icon('plus', 'icon-sm') + ' 환전 · 입금 추가</button>' +
+      '<p class="micro center">환전·입금은 지갑 총액을 늘려요. 지폐 ＋/− 는 기타 잔돈과 바꾸는 것이라 총액은 그대로예요.</p>' +
+
+      '<div class="card income-card">' +
+        '<div class="card-head"><h2>환전 · 입금 내역</h2><span class="hint">' + incomes.length + '건</span></div>' +
+        '<div class="income-list">' + incomesHtml + '</div>' +
+      '</div>';
   }
 
   function renderSettingsView() {
@@ -639,7 +678,7 @@
       '<div class="card">' +
         '<div class="card-head"><h2>앱 정보</h2></div>' +
         '<div class="about-row"><span>이름</span><b>태국 지갑 (피클)</b></div>' +
-        '<div class="about-row"><span>버전</span><b>1.0.0</b></div>' +
+        '<div class="about-row"><span>버전</span><b>2.0.0</b></div>' +
         '<div class="about-row"><span>상태</span><b>' + (ui.offline ? '오프라인' : '온라인') + '</b></div>' +
         '<p class="micro">모든 기능이 오프라인에서 동작해요. 환율 새로고침만 인터넷이 필요해요. 데이터는 이 기기(브라우저 저장소)에만 저장되고 다른 곳으로 전송되지 않아요. 홈 화면에 추가하면 앱처럼 열 수 있어요.</p>' +
         '<button type="button" class="btn soft block" data-action="install-app" id="installBtn"' + (ui.deferredInstall ? '' : ' hidden') + '>' + icon('home', 'icon-sm') + ' 홈 화면에 추가</button>' +
@@ -677,9 +716,9 @@
     if (pillName) pillName.textContent = trip.name;
     var view = $('view');
     if (!view) return;
-    if (ui.tab === 'wallet') view.innerHTML = renderWalletView(trip);
-    else if (ui.tab === 'expenses') view.innerHTML = renderExpensesView(trip);
-    else view.innerHTML = renderSettingsView(trip);
+    if (ui.tab === 'deposits') view.innerHTML = renderDepositsView(trip);
+    else if (ui.tab === 'settings') view.innerHTML = renderSettingsView(trip);
+    else view.innerHTML = renderWalletView(trip);
 
     var tabs = document.querySelectorAll('.tab-btn');
     for (var i = 0; i < tabs.length; i++) {
@@ -1440,6 +1479,7 @@
         '</div>' +
         '<div class="sheet-foot">' +
           '<button type="button" class="btn ghost" data-action="expense-delete" data-id="' + esc(exp.id) + '">' + icon('trash', 'icon-sm') + ' 삭제</button>' +
+          '<button type="button" class="btn soft" data-action="expense-share" data-id="' + esc(exp.id) + '">' + icon('share', 'icon-sm') + ' 공유</button>' +
           '<button type="button" class="btn primary" data-action="expense-edit" data-id="' + esc(exp.id) + '">' + icon('pencil', 'icon-sm') + ' 수정</button>' +
         '</div>' +
       '</div>' +
@@ -1490,6 +1530,122 @@
         renderApp();
         toast('지출을 삭제하고 지갑을 되돌렸어요');
       }
+    });
+  }
+
+  // ------------------------------------------------------------------ sharing
+
+  var shareState = null;
+
+  function openShareSummary() {
+    var trip = currentTrip();
+    var rr = Core.resolveRate(state, trip);
+    var text = Core.buildSummaryShareText(trip, rr.rate);
+    openShareSheet({ kind: 'summary', title: trip.name + ' 지출 내역', text: text });
+  }
+
+  function openShareExpense(id) {
+    var trip = currentTrip();
+    var exp = findExpense(id);
+    if (!exp) { toast('지출 기록을 찾을 수 없어요.'); return; }
+    var rr = Core.resolveRate(state, trip);
+    var text = Core.buildExpenseShareText(trip, exp, rr.rate);
+    var label = exp.title || categoryLabel(exp.category);
+    openShareSheet({ kind: 'expense', expenseId: id, title: label + ' ' + fmtTHB(exp.amount + exp.tip), text: text });
+  }
+
+  function openShareSheet(info) {
+    shareState = info;
+    var isExpense = info.kind === 'expense';
+    var html = '<div class="sheet-backdrop">' +
+      '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shareSheetTitle">' +
+        '<div class="sheet-head"><h2 id="shareSheetTitle">공유 미리보기</h2><button type="button" class="icon-btn" data-action="close-sheet" aria-label="닫기">' + icon('close', 'icon-sm') + '</button></div>' +
+        '<div class="sheet-body">' +
+          '<p class="sheet-desc">' + (isExpense ? '이 지출을 카톡 등으로 보내요. 영수증 사진이 있으면 지원되는 기기에서 사진도 함께 붙어요.' : '이번 여행의 지출 내역을 카톡 등으로 보내요. 아래 글을 그대로 복사해서 보내도 돼요.') + '</p>' +
+          '<pre class="share-preview" id="share-preview">' + esc(info.text) + '</pre>' +
+        '</div>' +
+        '<div class="sheet-foot">' +
+          '<button type="button" class="btn ghost" data-action="share-copy">' + icon('copy', 'icon-xs') + ' 복사</button>' +
+          '<button type="button" class="btn primary" data-action="share-now">' + icon('share', 'icon-xs') + ' 공유하기</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+    pushLayer(html, function () { shareState = null; });
+  }
+
+  function copyToClipboard(text) {
+    return new Promise(function (resolve) {
+      function fallback() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.top = '-1000px';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          try { ta.focus(); ta.select(); } catch (e) {}
+          try { ta.setSelectionRange(0, text.length); } catch (e) {}
+          var ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+          try { document.body.removeChild(ta); } catch (e) {}
+          resolve(!!ok);
+        } catch (e) { resolve(false); }
+      }
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).then(function () { resolve(true); }, fallback);
+        } else {
+          fallback();
+        }
+      } catch (e) { fallback(); }
+    });
+  }
+
+  function copyShareTextAndToast(text) {
+    return copyToClipboard(text).then(function (ok) {
+      if (ok) toast('공유 텍스트를 복사했어요. 카톡에 붙여 넣어 보세요!');
+      else toast('복사하지 못했어요. 미리보기 글을 길게 눌러 직접 복사해 주세요.');
+      return ok;
+    });
+  }
+
+  // When a receipt photo sits in IndexedDB and the device can share files, attach it.
+  function shareExpenseFile(info) {
+    if (!info.expenseId || typeof navigator === 'undefined') return Promise.resolve(null);
+    if (typeof navigator.canShare !== 'function' || typeof File === 'undefined') return Promise.resolve(null);
+    return PhotoDB.get(info.expenseId).then(function (blob) {
+      if (!blob) return null;
+      try {
+        var file = new File([blob], 'receipt-' + info.expenseId + '.jpg', { type: blob.type || 'image/jpeg' });
+        if (navigator.canShare({ files: [file] })) return file;
+      } catch (e) {}
+      return null;
+    }).catch(function () { return null; });
+  }
+
+  function doShareNow() {
+    if (!shareState) return;
+    var info = shareState;
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      copyShareTextAndToast(info.text);
+      return;
+    }
+    var prep = info.kind === 'expense' ? shareExpenseFile(info) : Promise.resolve(null);
+    prep.then(function (file) {
+      if (file) {
+        return navigator.share({ files: [file], title: info.title, text: info.text }).catch(function (err) {
+          if (err && err.name === 'AbortError') throw err;
+          return navigator.share({ title: info.title, text: info.text });
+        });
+      }
+      return navigator.share({ title: info.title, text: info.text });
+    }).then(function () {
+      popLayer();
+      toast('공유했어요');
+    }).catch(function (err) {
+      if (err && (err.name === 'AbortError' || err.message === 'share-canceled')) return; // user closed the share sheet
+      copyShareTextAndToast(info.text);
     });
   }
 
@@ -1860,11 +2016,13 @@
 
   function handleAction(action, el) {
     switch (action) {
-      case 'switch-tab':
-        ui.tab = el.getAttribute('data-tab') || 'wallet';
+      case 'switch-tab': {
+        var nextTab = el.getAttribute('data-tab') || 'wallet';
+        ui.tab = (nextTab === 'deposits' || nextTab === 'settings') ? nextTab : 'wallet';
         window.scrollTo(0, 0);
         renderApp();
         break;
+      }
       case 'open-trips': openTripSwitcher(); break;
       case 'organize-bill': doOrganizeBill(Number(el.getAttribute('data-denom')), Number(el.getAttribute('data-delta'))); break;
       case 'edit-misc': openMiscSheet(); break;
@@ -1912,6 +2070,10 @@
         break;
       }
       case 'expense-delete': confirmDeleteExpense(el.getAttribute('data-id')); break;
+      case 'expense-share': openShareExpense(el.getAttribute('data-id')); break;
+      case 'share-summary': openShareSummary(); break;
+      case 'share-now': doShareNow(); break;
+      case 'share-copy': if (shareState) copyShareTextAndToast(shareState.text); break;
       case 'photo-pick': pickFormPhoto(); break;
       case 'photo-remove': removeDraftPhoto(); break;
       case 'open-lightbox': openLightbox(el.getAttribute('data-id')); break;
