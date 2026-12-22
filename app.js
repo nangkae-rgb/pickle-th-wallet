@@ -1641,7 +1641,7 @@
       }
       return navigator.share({ title: info.title, text: info.text });
     }).then(function () {
-      popLayer();
+      if (shareState === info) popLayer();
       toast('공유했어요');
     }).catch(function (err) {
       if (err && (err.name === 'AbortError' || err.message === 'share-canceled')) return; // user closed the share sheet
