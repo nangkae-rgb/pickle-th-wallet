@@ -20,6 +20,7 @@
   var DEFAULT_RATE = 39.01; // KRW per 1 THB (fallback)
   var RATE_URL = 'https://open.er-api.com/v6/latest/USD';
   var STORAGE_KEY = 'pickle-th-wallet:v1';
+  var MAX_BILL_COUNT = 999; // per-denomination cap, same as the income sheet
   var UNIT = 10; // gcd of the banknotes (20, 50, 100, 500, 1000) — every bill sum is a multiple of 10
   var UNIT_OF = { 1000: 100, 500: 50, 100: 10, 50: 5, 20: 2 };
 
@@ -122,7 +123,7 @@
     return {
       version: 1,
       activeTripId: trip.id,
-      settings: { customRate: null, rate: null },
+      settings: { customRate: null, rate: null, deductFromMisc: false },
       trips: [trip]
     };
   }
@@ -231,6 +232,20 @@
     return { ok: true, state: next };
   }
 
+  // Wallet-tab bill ＋/− mode. false (default): free add/remove, total follows.
+  // true: "잔돈에서 빼기" — bills are exchanged with misc change, total unchanged.
+  function deductFromMiscEnabled(state) {
+    return !!(state && state.settings && state.settings.deductFromMisc === true);
+  }
+
+  function setDeductFromMisc(state, on) {
+    if (!state || typeof state !== 'object') return { ok: false, error: '상태를 찾을 수 없어요.' };
+    var next = clone(state);
+    if (!next.settings || typeof next.settings !== 'object') next.settings = { customRate: null, rate: null, deductFromMisc: false };
+    next.settings.deductFromMisc = !!on;
+    return { ok: true, state: next };
+  }
+
   function resolveRate(state, trip) {
     if (trip && validRateValue(trip.rate) !== null) {
       return { rate: trip.rate, source: 'trip' };
@@ -288,6 +303,70 @@
     return { ok: true, trip: next };
   }
 
+  // Free mode: +1/-1 on a bill only changes that bill count; misc change is untouched
+  // and the wallet total moves by denom. Works from a zero balance and never eats money.
+  function adjustBillFree(trip, denom, delta) {
+    var d = Number(denom);
+    if (DENOMS.indexOf(d) < 0) return { ok: false, error: '알 수 없는 지폐 단위예요.' };
+    var step = Number(delta) === 1 ? 1 : (Number(delta) === -1 ? -1 : 0);
+    if (!step) return { ok: false, error: '잘못된 동작이에요.' };
+    var next = clone(trip);
+    if (!next.bills || typeof next.bills !== 'object') next.bills = emptyBills();
+    var cur = parseStrictInt(next.bills[d]);
+    cur = cur !== null && cur > 0 ? cur : 0;
+    var to = cur + step;
+    if (to < 0) return { ok: false, reason: 'no_bill', error: d + '฿ 지폐가 없어요.' };
+    if (to > MAX_BILL_COUNT) return { ok: false, reason: 'too_many', error: d + '฿ 지폐는 ' + MAX_BILL_COUNT + '장까지 기록할 수 있어요.' };
+    next.bills[d] = to;
+    return { ok: true, trip: next };
+  }
+
+  // Free mode: set one bill count directly (0..999). Total follows the new count.
+  function setBillCountFree(trip, denom, count) {
+    var d = Number(denom);
+    if (DENOMS.indexOf(d) < 0) return { ok: false, error: '알 수 없는 지폐 단위예요.' };
+    var n = parseStrictInt(count);
+    if (n === null) return { ok: false, error: d + '฿ 지폐 장수를 숫자로 입력해 주세요.' };
+    if (n < 0) return { ok: false, error: '지폐 장수는 0 이상이어야 해요.' };
+    if (n > MAX_BILL_COUNT) return { ok: false, error: d + '฿ 지폐는 ' + MAX_BILL_COUNT + '장까지 기록할 수 있어요.' };
+    var next = clone(trip);
+    if (!next.bills || typeof next.bills !== 'object') next.bills = emptyBills();
+    next.bills[d] = n;
+    return { ok: true, trip: next };
+  }
+
+  // Direct count edit that follows the wallet mode: free when deductFromMisc is off,
+  // and exchange-with-misc (total unchanged, blocked when misc is short) when on.
+  function setBillCount(trip, denom, count, deductFromMisc) {
+    if (!deductFromMisc) return setBillCountFree(trip, denom, count);
+    var d = Number(denom);
+    if (DENOMS.indexOf(d) < 0) return { ok: false, error: '알 수 없는 지폐 단위예요.' };
+    var n = parseStrictInt(count);
+    if (n === null) return { ok: false, error: d + '฿ 지폐 장수를 숫자로 입력해 주세요.' };
+    if (n < 0) return { ok: false, error: '지폐 장수는 0 이상이어야 해요.' };
+    if (n > MAX_BILL_COUNT) return { ok: false, error: d + '฿ 지폐는 ' + MAX_BILL_COUNT + '장까지 기록할 수 있어요.' };
+    var cur = parseStrictInt(trip && trip.bills ? trip.bills[d] : 0);
+    cur = cur !== null && cur > 0 ? cur : 0;
+    var delta = n - cur;
+    var next = clone(trip);
+    if (!next.bills || typeof next.bills !== 'object') next.bills = emptyBills();
+    if (delta === 0) return { ok: true, trip: next };
+    var misc = parseStrictInt(next.miscChange);
+    misc = misc !== null ? misc : 0;
+    var after = misc - delta * d;
+    if (after < 0) {
+      return {
+        ok: false,
+        reason: 'insufficient_misc',
+        need: -after,
+        error: '기타 잔돈이 ' + (-after) + '฿ 부족해요. 잔돈에서 빼기를 끄거나 기타 잔돈을 늘려 주세요.'
+      };
+    }
+    next.bills[d] = n;
+    next.miscChange = after;
+    return { ok: true, trip: next };
+  }
+
   function updateMiscChange(trip, value) {
     var v = parseStrictInt(value);
     if (v === null) return { ok: false, error: '기타 잔돈을 숫자로 입력해 주세요.' };
@@ -297,6 +376,8 @@
     next.miscChange = v;
     return { ok: true, trip: next };
   }
+
+  var setMiscChange = updateMiscChange;
 
   function addIncome(trip, input, now) {
     var inp = input || {};
@@ -968,7 +1049,7 @@
     return {
       version: 1,
       activeTripId: active,
-      settings: { customRate: validRateValue(s.customRate), rate: rate },
+      settings: { customRate: validRateValue(s.customRate), rate: rate, deductFromMisc: s.deductFromMisc === true },
       trips: trips
     };
   }
@@ -985,7 +1066,8 @@
         activeTripId: state.activeTripId,
         settings: {
           customRate: state.settings ? state.settings.customRate : null,
-          rate: state.settings ? state.settings.rate : null
+          rate: state.settings ? state.settings.rate : null,
+          deductFromMisc: !!(state.settings && state.settings.deductFromMisc)
         },
         trips: state.trips
       })
@@ -1056,8 +1138,15 @@
     setLiveRate: setLiveRate,
     resolveRate: resolveRate,
     parseUsdRates: parseUsdRates,
+    MAX_BILL_COUNT: MAX_BILL_COUNT,
     organizeBill: organizeBill,
+    adjustBillFree: adjustBillFree,
+    setBillCountFree: setBillCountFree,
+    setBillCount: setBillCount,
     updateMiscChange: updateMiscChange,
+    setMiscChange: setMiscChange,
+    deductFromMiscEnabled: deductFromMiscEnabled,
+    setDeductFromMisc: setDeductFromMisc,
     addIncome: addIncome,
     deleteIncome: deleteIncome,
     calcPayment: calcPayment,

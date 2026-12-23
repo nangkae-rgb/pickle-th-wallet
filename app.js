@@ -440,17 +440,21 @@
     var total = Core.totalBalance(trip);
     var billsSum = Core.billsValue(trip.bills);
     var rr = Core.resolveRate(state, trip);
+    var deduct = Core.deductFromMiscEnabled(state);
     var isEmpty = total === 0 && trip.expenses.length === 0 && trip.incomes.length === 0;
 
     var billsHtml = Core.DENOMS.map(function (d) {
       var c = trip.bills[d] || 0;
+      var plusDisabled = !deduct && c >= Core.MAX_BILL_COUNT;
+      var minusLabel = d + '바트 지폐 한 장 빼기' + (deduct ? ' · 기타 잔돈으로' : '');
+      var plusLabel = d + '바트 지폐 한 장 추가' + (deduct ? ' · 기타 잔돈에서' : '');
       return '<div class="bill-tile">' +
         '<span class="denom-chip d' + d + '">' + d + '฿</span>' +
-        '<div class="bill-count"><b>' + c + '</b>장</div>' +
+        '<button type="button" class="bill-count bill-count-btn" data-action="edit-bill" data-denom="' + d + '" aria-label="' + d + '바트 지폐 장수 직접 입력 (지금 ' + c + '장)"><b>' + c + '</b>장</button>' +
         '<div class="bill-sub">' + fmtTHB(c * d) + '</div>' +
         '<div class="stepper">' +
-          '<button type="button" class="step-btn" data-action="organize-bill" data-denom="' + d + '" data-delta="-1"' + (c === 0 ? ' disabled' : '') + ' aria-label="' + d + '바트 지폐 한 장 빼기 · 기타 잔돈으로">−</button>' +
-          '<button type="button" class="step-btn plus" data-action="organize-bill" data-denom="' + d + '" data-delta="1" aria-label="' + d + '바트 지폐 한 장 추가 · 기타 잔돈에서">＋</button>' +
+          '<button type="button" class="step-btn" data-action="organize-bill" data-denom="' + d + '" data-delta="-1"' + (c === 0 ? ' disabled' : '') + ' aria-label="' + minusLabel + '">−</button>' +
+          '<button type="button" class="step-btn plus" data-action="organize-bill" data-denom="' + d + '" data-delta="1"' + (plusDisabled ? ' disabled' : '') + ' aria-label="' + plusLabel + '">＋</button>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -470,13 +474,22 @@
 
       (isEmpty ?
       '<div class="card prompt-card">' +
-        '<div class="prompt-title">환전한 금액을 먼저 넣어 볼까요?</div>' +
-        '<p class="prompt-text">받은 지폐 장수와 기타 잔돈을 입력하면 지갑이 시작돼요.</p>' +
-        '<button type="button" class="btn primary block" data-action="open-income">' + icon('plus', 'icon-sm') + ' 환전 금액 입력하기</button>' +
+        '<div class="prompt-title">가진 지폐를 바로 채워 보세요</div>' +
+        '<p class="prompt-text">아래 지폐 칸의 <b>＋</b>를 누르면 바로 추가돼요. 장수를 누르면 직접 입력할 수도 있어요.</p>' +
+        '<button type="button" class="btn ghost small" data-action="open-income">환전·입금 기록하기 (선택)</button>' +
       '</div>' : '') +
 
       '<div class="card bills-card">' +
-        '<div class="card-head"><h2>지폐</h2><span class="hint">＋/− 는 기타 잔돈과 교환 · 총액 그대로</span></div>' +
+        '<div class="card-head bills-head">' +
+          '<h2>지폐</h2>' +
+          '<button type="button" class="mode-toggle' + (deduct ? ' on' : '') + '" data-action="toggle-deduct" role="switch" aria-checked="' + (deduct ? 'true' : 'false') + '" aria-label="잔돈에서 빼기">' +
+            '<span class="mode-toggle-track" aria-hidden="true"><span class="mode-toggle-knob"></span></span>' +
+            '<span class="mode-toggle-text">잔돈에서 빼기</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="mode-hint">' + (deduct
+          ? '지폐를 추가할 때 기타 잔돈에서 빼요 (총액 유지).'
+          : '자유롭게 지폐를 추가/수정해요 (총액도 함께 변해요).') + '</p>' +
         '<div class="bill-grid">' + billsHtml + '</div>' +
         '<div class="misc-row">' +
           '<div>' +
@@ -619,7 +632,7 @@
       '</div>' +
 
       '<button type="button" class="btn primary block big-btn" data-action="open-income">' + icon('plus', 'icon-sm') + ' 환전 · 입금 추가</button>' +
-      '<p class="micro center">환전·입금은 지갑 총액을 늘려요. 지폐 ＋/− 는 기타 잔돈과 바꾸는 것이라 총액은 그대로예요.</p>' +
+      '<p class="micro center">환전·입금 기록은 환율·원화 메모용이라 선택이에요. 지갑 탭의 지폐 ＋/− 는 기본(자유 추가)에서 총액을 바꾸고, 「잔돈에서 빼기」를 켜면 기타 잔돈과 교환해 총액은 그대로예요.</p>' +
 
       '<div class="card income-card">' +
         '<div class="card-head"><h2>환전 · 입금 내역</h2><span class="hint">' + incomes.length + '건</span></div>' +
@@ -678,7 +691,7 @@
       '<div class="card">' +
         '<div class="card-head"><h2>앱 정보</h2></div>' +
         '<div class="about-row"><span>이름</span><b>태국 지갑 (피클)</b></div>' +
-        '<div class="about-row"><span>버전</span><b>2.0.0</b></div>' +
+        '<div class="about-row"><span>버전</span><b>2.1.0</b></div>' +
         '<div class="about-row"><span>상태</span><b>' + (ui.offline ? '오프라인' : '온라인') + '</b></div>' +
         '<p class="micro">모든 기능이 오프라인에서 동작해요. 환율 새로고침만 인터넷이 필요해요. 데이터는 이 기기(브라우저 저장소)에만 저장되고 다른 곳으로 전송되지 않아요. 홈 화면에 추가하면 앱처럼 열 수 있어요.</p>' +
         '<button type="button" class="btn soft block" data-action="install-app" id="installBtn"' + (ui.deferredInstall ? '' : ' hidden') + '>' + icon('home', 'icon-sm') + ' 홈 화면에 추가</button>' +
@@ -733,7 +746,9 @@
   // ------------------------------------------------------------ wallet ops
 
   function doOrganizeBill(denom, delta) {
-    var res = Core.organizeBill(currentTrip(), denom, delta);
+    var trip = currentTrip();
+    var deduct = Core.deductFromMiscEnabled(state);
+    var res = deduct ? Core.organizeBill(trip, denom, delta) : Core.adjustBillFree(trip, denom, delta);
     if (!res.ok) {
       if (res.reason === 'insufficient_misc') {
         openMiscShortSheet(denom, res.need);
@@ -744,6 +759,56 @@
     }
     replaceTrip(res.trip);
     renderApp();
+  }
+
+  function toggleDeductFromMisc() {
+    var next = !Core.deductFromMiscEnabled(state);
+    var res = Core.setDeductFromMisc(state, next);
+    if (!res.ok) { toast(res.error || '바꿀 수 없어요.'); return; }
+    state = res.state;
+    saveState();
+    renderApp();
+    toast(next ? '잔돈에서 빼기 : 지폐를 추가하면 기타 잔돈에서 빠져요' : '자유 추가 : 지폐를 추가하면 총액도 늘어나요');
+  }
+
+  function openBillSheet(denom) {
+    var d = Number(denom);
+    if (Core.DENOMS.indexOf(d) < 0) return;
+    var trip = currentTrip();
+    var c = (trip.bills && trip.bills[d]) || 0;
+    var deduct = Core.deductFromMiscEnabled(state);
+    var html = '<div class="sheet-backdrop">' +
+      '<div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="billSheetTitle">' +
+        '<div class="sheet-head"><h2 id="billSheetTitle">' + d + '฿ 지폐 장수</h2><button type="button" class="icon-btn" data-action="close-sheet" aria-label="닫기">' + icon('close', 'icon-sm') + '</button></div>' +
+        '<div class="sheet-body">' +
+          '<p class="sheet-desc">' + d + '฿ 지폐 장수를 직접 입력해요. 1장당 ' + fmtTHB(d) + ' · 지금 <b>' + c + '장</b> (' + fmtTHB(c * d) + ')' +
+            (deduct ? ' · 잔돈에서 빼기 모드라 총액은 그대로예요.' : ' · 바꾼 장수만큼 지갑 총액도 바뀌어요.') + '</p>' +
+          '<div class="money-input"><input type="text" inputmode="numeric" class="input num" id="bill-count-input" data-select-all autocomplete="off" value="' + c + '" aria-label="' + d + '바트 지폐 장수"><span class="suffix">장</span></div>' +
+          '<div class="form-error" id="bill-count-error" role="alert" hidden></div>' +
+        '</div>' +
+        '<div class="sheet-foot">' +
+          '<button type="button" class="btn ghost" data-action="close-sheet">취소</button>' +
+          '<button type="button" class="btn primary" data-action="bill-count-save" data-denom="' + d + '">저장</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+    pushLayer(html);
+    setTimeout(function () {
+      var inp = $('bill-count-input');
+      if (inp) { inp.focus(); try { inp.select(); } catch (e) {} }
+    }, 80);
+  }
+
+  function saveBillCount(el) {
+    var d = Number(el.getAttribute('data-denom'));
+    var inp = $('bill-count-input');
+    if (!inp) return;
+    var res = Core.setBillCount(currentTrip(), d, inp.value, Core.deductFromMiscEnabled(state));
+    if (!res.ok) { showFormError('bill-count-error', res.error); return; }
+    replaceTrip(res.trip);
+    popLayer();
+    renderApp();
+    toast(d + '฿ 지폐를 ' + res.trip.bills[d] + '장으로 바꿨어요');
   }
 
   function openMiscShortSheet(denom, need) {
@@ -2025,6 +2090,9 @@
       }
       case 'open-trips': openTripSwitcher(); break;
       case 'organize-bill': doOrganizeBill(Number(el.getAttribute('data-denom')), Number(el.getAttribute('data-delta'))); break;
+      case 'toggle-deduct': toggleDeductFromMisc(); break;
+      case 'edit-bill': openBillSheet(Number(el.getAttribute('data-denom'))); break;
+      case 'bill-count-save': saveBillCount(el); break;
       case 'edit-misc': openMiscSheet(); break;
       case 'open-income': openIncomeSheet(); break;
       case 'delete-income': confirmDeleteIncome(el.getAttribute('data-id')); break;
